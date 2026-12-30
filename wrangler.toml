@@ -4,3 +4,8 @@ compatibility_date = "2026-01-01"
 
 [vars]
 SUPABASE_BUCKET = "memoryverse-media"
+
+[[ratelimits]]
+name = "ADMIN_LOGIN_LIMITER"
+namespace_id = "81602341"
+simple = { limit = 5, period = 60 }

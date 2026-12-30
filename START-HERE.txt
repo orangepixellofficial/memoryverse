@@ -1,4 +1,4 @@
-MEMORYVERSE 2.2.0 — PAY TO PUBLISH
+MEMORYVERSE 2.2.1 — ADMIN PASSWORD LOGIN
 ===================================
 Includes the responsive studio, original logo and cinematic adventure.
 Creating and previewing are free. Every NEW published story costs INR 99.
@@ -10,12 +10,12 @@ The current private memoryverse-media bucket and Worker secrets stay unchanged.
    git pull --ff-only origin main
 
 2. Extract the zip into that SAME repository:
-   Expand-Archive -Path "$HOME\Downloads\MemoryVerse-2.2.0-UPI-Payments-Patch.zip" -DestinationPath "." -Force
+   Expand-Archive -Path "$HOME\Downloads\MemoryVerse-2.2.1-Admin-Password-Patch.zip" -DestinationPath "." -Force
 
 3. Run:
    npm test
    git add .
-   git commit -m "MemoryVerse 2.2 Manual UPI Payments"
+   git commit -m "MemoryVerse 2.2.1 Admin Password Login"
    git push
    npm run deploy:cloudflare
 
@@ -24,24 +24,21 @@ The current private memoryverse-media bucket and Worker secrets stay unchanged.
    At the hidden prompt, paste your actual receiving UPI ID.
    Do not use the test ID from local previews. Verify the payee name.
 
-5. Create a strong private admin token locally in PowerShell:
-   $bytes = New-Object byte[] 32
-   $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-   $rng.GetBytes($bytes)
-   $rng.Dispose()
-   $adminToken = -join ($bytes | ForEach-Object { $_.ToString("x2") })
-   $adminToken | Set-Clipboard
-   npx wrangler@4 secret put PAYMENT_ADMIN_TOKEN
-   At the hidden prompt paste the token from clipboard. Save it privately
-   in your password manager; do not put it in chat, GitHub, HTML or logs.
-   The admin token must be 64 lowercase hexadecimal characters.
-   After saving, clear your clipboard if sharing your device.
+5. Set your own strong admin password (16–128 characters):
+   npx wrangler@4 secret put PAYMENT_ADMIN_PASSWORD
+   Type your chosen password at the hidden prompt, then press Enter.
+   Do not share it or put it in GitHub. Use a password manager.
+   You do not need a generated token. Existing PAYMENT_ADMIN_TOKEN can stay
+   configured; after setting the password it cannot directly log in.
+   Without the new password, the old token is still accepted temporarily.
 
 6. Open the existing Worker URL:
-   https://memoryverse-orange-pixel.orangepixell.workers.dev/create
    https://memoryverse-orange-pixel.orangepixell.workers.dev/admin
-   Private admin token: paste in the admin access screen. It remains
-   in page memory only; signing out or refreshing clears it.
+   Enter your chosen password, then Sign in. Sessions expire after 30 minutes.
+   Refreshing or signing out clears the session from page memory.
+   Changing the password invalidates existing sessions.
+   Five login attempts per minute per IP/location are allowed.
+   The admin queue works independently of the merchant UPI setting.
 
 HOW IT WORKS
 - Buyer creates and previews free. When ready, opens paid publishing.

@@ -3,11 +3,46 @@
 const PRICE=9900;
 const claimID=s=>/^[a-f0-9]{64}$/.test(s||'');
 const claimPath=id=>'payment-claims/'+id+'.json',decisionPath=id=>'payment-decisions/'+id+'.json',lockPath=id=>'payment-locks/'+id+'.json',receiptPath=id=>'payment-receipts/'+id+'.img';
-const paymentReady=env=>claimID(env.PAYMENT_ADMIN_TOKEN)&&/^[a-zA-Z0-9.\-_]{2,100}@[a-zA-Z0-9.\-_]{2,60}$/.test(env.PAYMENT_UPI_ID||'');
+const adminPasswordSet=env=>typeof env.PAYMENT_ADMIN_PASSWORD==='string'&&env.PAYMENT_ADMIN_PASSWORD.length>0;
+const adminPasswordValid=env=>adminPasswordSet(env)&&env.PAYMENT_ADMIN_PASSWORD.length>=16&&env.PAYMENT_ADMIN_PASSWORD.length<=128;
+const adminReady=env=>adminPasswordSet(env)?adminPasswordValid(env):claimID(env.PAYMENT_ADMIN_TOKEN);
+const paymentReady=env=>adminReady(env)&&/^[a-zA-Z0-9.\-_]{2,100}@[a-zA-Z0-9.\-_]{2,60}$/.test(env.PAYMENT_UPI_ID||'');
 async function readRecord(env,path){const object=await env.BUCKET.get(path);return object?await object.json():null}
 async function createRecord(env,path,value){await env.BUCKET.put(path,JSON.stringify(value),{httpMetadata:{contentType:'application/json'}})}
 const credentials=req=>req.headers.get('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]||'';
 async function equalSecret(a,b){if(!claimID(a)||!claimID(b))return false;const [x,y]=await Promise.all([hash(a),hash(b)]);let difference=0;for(let i=0;i<x.length;i++)difference|=x.charCodeAt(i)^y.charCodeAt(i);return difference===0}
+// Admin authentication is separate from customer recovery credentials.
+const adminSessionLifetime=30*60*1000,adminAttempts=new Map();
+const adminBytes=s=>new TextEncoder().encode(s);
+const adminHex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
+async function adminSigningKey(env){return crypto.subtle.importKey('raw',adminBytes('mv-admin-session-v1:'+JSON.stringify([adminPasswordSet(env)?env.PAYMENT_ADMIN_PASSWORD:'',claimID(env.PAYMENT_ADMIN_TOKEN)?env.PAYMENT_ADMIN_TOKEN:''])),{name:'HMAC',hash:'SHA-256'},false,['sign','verify'])}
+async function createAdminSession(env){const expires=Date.now()+adminSessionLifetime,nonce=adminHex(crypto.getRandomValues(new Uint8Array(16))),body='mv1.'+expires+'.'+nonce;return {session:body+'.'+adminHex(await crypto.subtle.sign('HMAC',await adminSigningKey(env),adminBytes(body))),expires}}
+async function adminAuthorized(req,env){
+ if(!adminReady(env))return false;
+ if(!adminPasswordSet(env)&&await equalSecret(credentials(req),env.PAYMENT_ADMIN_TOKEN))return true;
+ const m=req.headers.get('Authorization')?.match(/^Bearer (mv1\.(\d{13})\.[a-f0-9]{32})\.([a-f0-9]{64})$/);
+ if(!m||Number(m[2])<=Date.now()||Number(m[2])>Date.now()+adminSessionLifetime)return false;
+ return crypto.subtle.verify('HMAC',await adminSigningKey(env),Uint8Array.from(m[3].match(/../g),v=>parseInt(v,16)),adminBytes(m[1]));
+}
+async function adminLoginAllowed(req,env){
+ const key='mv-admin:'+(req.headers.get('CF-Connecting-IP')||'local');
+ if(env.ADMIN_LOGIN_LIMITER)return (await env.ADMIN_LOGIN_LIMITER.limit({key})).success;
+ const now=Date.now();
+ for(const [k,v] of adminAttempts)if(v.until<=now)adminAttempts.delete(k);
+ let entry=adminAttempts.get(key);
+ if(!entry){if(adminAttempts.size>=2048)return false;entry={count:0,until:now+60000};adminAttempts.set(key,entry)}
+ return ++entry.count<=5;
+}
+async function adminLogin(req,env){
+ if(!adminReady(env))return fail('Admin password is not configured. Contact the owner.',503);
+ if(!await adminLoginAllowed(req,env))return fail('Too many login attempts. Wait one minute and try again.',429);
+ let v;try{v=await requestJSON(req)}catch{return fail('Invalid login request',400)}
+ const password=v?.password;
+ if(typeof password!=='string'||password.length>128||!password.length)return fail('Incorrect password.',401);
+ const valid=adminPasswordSet(env)?await equalSecret(await hash(password),await hash(env.PAYMENT_ADMIN_PASSWORD)):await equalSecret(password,env.PAYMENT_ADMIN_TOKEN);
+ if(!valid)return fail('Incorrect password.',401);
+ return json(await createAdminSession(env));
+}
 async function authorizedClaim(env,id,token){if(!claimID(id)||!claimID(token))return null;const c=await readRecord(env,claimPath(id));if(!c||!await equalSecret(await hash(token),c.tokenHash))return null;return c}
 async function requestJSON(req){if(!req.headers.get('Content-Type')?.startsWith('application/json'))throw Error('Expected JSON');const raw=await req.text();if(raw.length>2048)throw Error('Request too large');return JSON.parse(raw)}
 function paymentConfig(env){return {enabled:!!paymentReady(env),amount:PRICE,currency:'INR',upi:paymentReady(env)?env.PAYMENT_UPI_ID:'',support:'https://www.instagram.com/orangepixelofficial/',merchant:'Orange Pixel'}}
@@ -16,7 +51,8 @@ async function paymentRouter(req,env,p,u){
 if(p==='/api/payment/config'&&req.method==='GET')return json(paymentConfig(env));
 if(!p.startsWith('/api/payment/')&&!p.startsWith('/api/admin/'))return null;
 if(req.headers.get('Origin')&&req.headers.get('Origin')!==u.origin)return fail('Invalid origin',403);
-if(!paymentReady(env))return fail('Payments are not configured. Preview remains free.',503);
+if(p==='/api/admin/login'&&req.method==='POST')return adminLogin(req,env);
+if(p.startsWith('/api/payment/')&&!paymentReady(env))return fail('Payments are not configured. Preview remains free.',503);
 if(p==='/api/payment/claim'&&req.method==='POST'){
  if(!req.headers.get('Content-Type')?.startsWith('multipart/form-data')||Number(req.headers.get('Content-Length')||0)>2*1024*1024+16384)return fail('Attach one receipt image, maximum 2 MB.',413);
  let v;try{v=await req.formData()}catch{return fail('Invalid claim')}
@@ -37,7 +73,7 @@ if(p==='/api/payment/claim'&&req.method==='POST'){
 const statusMatch=p.match(/^\/api\/payment\/status\/([a-f0-9]{64})$/);
 if(statusMatch&&req.method==='GET'){const c=await authorizedClaim(env,statusMatch[1],credentials(req));return c?json(await claimStatus(env,c.id,c)):fail('Payment request not found.',404)}
 if(p.startsWith('/api/admin/')){
- if(!await equalSecret(credentials(req),env.PAYMENT_ADMIN_TOKEN))return fail('Invalid admin access.',401);
+ if(!await adminAuthorized(req,env))return fail('Sign in to the admin panel.',401);
  if(p==='/api/admin/payments'&&req.method==='GET'){
    const offset=Math.max(0,Math.min(100000,Math.floor(Number(u.searchParams.get('offset'))||0))),limit=8;
    const items=await env.BUCKET.list('payment-claims',limit,offset);

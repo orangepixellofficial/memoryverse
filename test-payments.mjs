@@ -35,3 +35,35 @@ assert.equal((await fetcher('/api/admin/payments/'+denied.id+'/decision',decisio
 assert.equal((await pub(denied.id,'c'.repeat(64))).status,402);
 assert.equal((await fetcher('/api/payment/claim',{method:'POST',body:receiptForm('123456789014','d'.repeat(64),Uint8Array.of(1,2,3))})).status,400);
 console.log('PASS: configured checkout, server-side gate, receipt privacy, duplicate reference, admin review, concurrent publish, one link, rejected request and deletion does not reopen payment.');
+
+// Password mode: old token disabled, new sessions protect all admin routes.
+const password='Example-test-only!Password99',adminEnv={...env,PAYMENT_ADMIN_PASSWORD:password,ADMIN_LOGIN_LIMITER:{async limit(){return {success:true}}}};
+const login=(value,e=adminEnv,headers={})=>fetcher('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify({password:value})},e);
+const queue=(session,e=adminEnv)=>fetcher('/api/admin/payments',{headers:auth(session)},e);
+assert.equal((await login('wrong')).status,401);
+assert.equal((await login(password,adminEnv,{Origin:'https://other.example'})).status,403);
+assert.equal((await queue(env.PAYMENT_ADMIN_TOKEN)).status,401);
+assert.equal((await login(env.PAYMENT_ADMIN_TOKEN)).status,401);
+const loginResponse=await login(password);
+assert.equal(loginResponse.status,200);
+assert.equal(loginResponse.headers.get('Cache-Control'),'no-store');
+const {session,expires}=await loginResponse.json();
+assert.ok(expires>Date.now());
+assert.match(session,/^mv1\.\d{13}\.[a-f0-9]{32}\.[a-f0-9]{64}$/);
+assert.equal((await queue(session)).status,200);
+assert.equal((await queue(session.slice(0,-1)+(session.endsWith('0')?'1':'0'))).status,401);
+assert.equal((await queue(session,{...adminEnv,PAYMENT_ADMIN_PASSWORD:'Other-test!Password123'})).status,401);
+assert.equal((await queue(session,{...adminEnv,PAYMENT_UPI_ID:undefined})).status,200);
+assert.equal((await login(password,{...adminEnv,PAYMENT_UPI_ID:undefined})).status,200);
+const savedNow=Date.now;try{Date.now=()=>expires+1;assert.equal((await queue(session)).status,401)}finally{Date.now=savedNow}
+assert.equal((await login(password,{...adminEnv,ADMIN_LOGIN_LIMITER:{async limit(){return {success:false}}}})).status,429);
+assert.equal((await login(password,{BUCKET:bucket})).status,503);
+assert.equal((await login(password,{...adminEnv,PAYMENT_ADMIN_PASSWORD:'short'})).status,503);
+const newEnv={...adminEnv,PAYMENT_ADMIN_TOKEN:undefined};
+assert.equal((await (await fetcher('/api/payment/config',{},newEnv)).json()).enabled,true);
+const newLogin=await login(password,newEnv);assert.equal(newLogin.status,200);assert.equal((await queue((await newLogin.json()).session,newEnv)).status,200);
+assert.equal((await login(env.PAYMENT_ADMIN_TOKEN,env)).status,200);
+const localEnv={...adminEnv,ADMIN_LOGIN_LIMITER:undefined};
+for(let i=0;i<5;i++)assert.equal((await login('wrong',localEnv,{'CF-Connecting-IP':'192.0.2.99'})).status,401);
+assert.equal((await login(password,localEnv,{'CF-Connecting-IP':'192.0.2.99'})).status,429);
+console.log('PASS: password login, temporary sessions, expiry, tamper, rotation, legacy migration, rate limiting, and independent admin access.');
