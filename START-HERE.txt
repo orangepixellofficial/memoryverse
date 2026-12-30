@@ -1,0 +1,65 @@
+MEMORYVERSE BY ORANGE PIXEL — v1.0
+=================================
+This export is independent from ChatGPT Sites. It contains the same editor,
+illustrated environments, recipient journey, upload and sharing backend.
+No personal photos or memories from Jaida's site are included.
+
+1. Extract this ZIP, open the extracted folder in PowerShell.
+2. Install Node.js 22 or newer, then run:
+   npm test
+   npm start
+3. Open http://localhost:3000 and create a test surprise.
+4. Push the extracted files (not the ZIP) into your own GitHub repository.
+
+Choose Cloudflare Workers + R2 or a Node server (e.g. Render).
+GitHub Pages ALONE cannot run the API or keep uploaded memories. A GitHub
+repository can hold the source and trigger deployment to either host.
+
+RECOMMENDED: CLOUDFLARE WORKERS + R2
+------------------------------------
+1. Enable R2 in your own Cloudflare account (billing may be required).
+2. Run npx wrangler@4 login
+3. Run npx wrangler@4 r2 bucket create memoryverse-media
+   If you choose a different bucket name, update wrangler.toml.
+4. Run npm run deploy:cloudflare
+5. Use the Workers URL returned by Wrangler. Optional: add your own domain
+   via the Cloudflare dashboard. The whole site and its API run on that domain.
+6. For GitHub Actions deployment, set repository Actions secrets:
+   CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
+   The token must be scoped to your Cloudflare account with permission to
+   deploy Workers and use the R2 binding. Create the bucket before deploying.
+   Then open Actions > Deploy MemoryVerse to Cloudflare > Run workflow.
+   Credentials are not included in this ZIP.
+
+ALTERNATIVE: RENDER OR OTHER NODE HOSTING
+----------------------------------------
+1. Connect your GitHub repo to a Node Web Service.
+2. Build command: npm run build
+   Start command: npm start
+3. Set Node version 22+; the server uses PORT provided by your host.
+4. Set PUBLIC_ORIGIN to your actual HTTPS domain, e.g. https://memory.example.com
+5. Mount a persistent disk and set DATA_DIR to its mounted path.
+   On a host with an ephemeral filesystem, published surprises and media
+   may disappear on restart/redeploy. A durable disk may require a paid plan.
+   Do not use ephemeral hosting for paying customers.
+6. Configure your own domain in your hosting service; no GitHub Pages needed.
+
+BETA LIMITS
+-----------
+10 images/videos, 20 MB combined per surprise. JPEG, PNG, WebP, MP4, WebM.
+Draft text stays in the creator's browser, but selected files must be
+reselected after refreshing until publish succeeds. Published media
+and stories are stored on your host. Links are unlisted, not authenticated;
+anyone holding the link can open it when unlocked. The sender's private
+deletion key is saved locally; keep it safe. The creation screen is public
+on your own deployment; before monetizing, add customer authentication,
+rate limiting/storage quotas, moderation and payment verification, a clear
+privacy/data retention policy and a recovery mechanism for deletion keys.
+No payments, real customer accounts, or administrative dashboard yet.
+No custom domain or external deployment has been configured by this export.
+
+TESTS
+-----
+npm test checks client and server syntax and a mock-R2 flow for create,
+scheduled lock, unlocked retrieval, media and authorized/unauthorized
+deletion. Actual hosting should be tested using your own account.

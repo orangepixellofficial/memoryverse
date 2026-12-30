@@ -1,0 +1,13 @@
+{
+  "name": "memoryverse-orange-pixel",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=22"},
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node build.mjs && node server.mjs",
+    "test": "node build.mjs && node --check dist/server/index.js && node test.mjs",
+    "deploy:cloudflare": "npm run build && npx --yes wrangler@4 deploy"
+  }
+}
