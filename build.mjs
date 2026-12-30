@@ -1,7 +1,12 @@
 import fs from 'node:fs';
-import { Script } from 'node:vm';
-const html=fs.readFileSync('src/index.html','utf8'),art=JSON.parse(fs.readFileSync('src/art.json','utf8')),server=fs.readFileSync('src/supabase-bucket.mjs','utf8')+'\n'+fs.readFileSync('src/server.mjs','utf8');
-new Script(html.split('<script>')[1].split('</script>')[0],{filename:'client.js'});
+import {Script} from 'node:vm';
+import {gzipSync} from 'node:zlib';
+const template=fs.readFileSync('src/index.html','utf8'),style=fs.readFileSync('src/style.css','utf8')+'\n'+fs.readFileSync('src/marketing.css','utf8'),client=fs.readFileSync('src/marketing.js','utf8')+'\n'+fs.readFileSync('src/client.js','utf8');
+new Script(client,{filename:'src/client.js'});
+const html=template.replace('/*STYLE*/',()=>style).replace('/*SCRIPT*/',()=>client.replace(/<\/script/gi,'<\\/script'));
+const art=JSON.parse(fs.readFileSync('src/art.json','utf8')),server=fs.readFileSync('src/supabase-bucket.mjs','utf8')+'\n'+fs.readFileSync('src/server.mjs','utf8');
 fs.mkdirSync('dist/server',{recursive:true});
-fs.writeFileSync('dist/server/index.js','const HTML='+JSON.stringify(html)+';\nconst ART='+JSON.stringify(art)+';\n'+server);
-console.log('Built MemoryVerse.');
+const output='const HTML='+JSON.stringify(html)+';\nconst ART='+JSON.stringify(art)+';\n'+server;
+fs.writeFileSync('dist/server/index.js',output);
+const size=gzipSync(output).length;console.log('Built MemoryVerse Cinema. Worker gzip size: '+Math.round(size/1024)+' KiB.');
+if(size>3*1024*1024)throw Error('Worker exceeds 3 MiB compressed limit.');

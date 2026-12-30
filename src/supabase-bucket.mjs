@@ -1,4 +1,4 @@
-﻿// Server-only Storage adapter. It intentionally never sends the secret key to browsers.
+// Server-only Storage adapter. It intentionally never sends the secret key to browsers.
 export function createSupabaseBucket(env, fetcher=fetch) {
   const raw=String(env.SUPABASE_URL||'').trim();
   const key=String(env.SUPABASE_SECRET_KEY||'').trim();
@@ -55,4 +55,3 @@ export function createSupabaseBucket(env, fetcher=fetch) {
     }
   };
 }
-
