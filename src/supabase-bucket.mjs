@@ -11,7 +11,7 @@ export function createSupabaseBucket(env, fetcher=fetch) {
   const auth={'apikey':key};
   // Legacy service-role JWTs need Authorization; new sb_secret_* keys go in apikey only.
   if(!key.startsWith('sb_secret_'))auth.Authorization='Bearer '+key;
-  const safePath=k=>{if(!/^surprises\/[a-f0-9]{32}\/(?:story\.json|m[0-9])$/.test(k))throw Error('Invalid object path');return k.split('/').map(encodeURIComponent).join('/')};
+  const safePath=k=>{if(!/^(?:surprises\/[a-f0-9]{32}\/(?:story\.json|m[0-9])|payment-(?:claims|decisions|locks)\/[a-f0-9]{64}\.json|payment-receipts\/[a-f0-9]{64}\.img)$/.test(k))throw Error('Invalid object path');return k.split('/').map(encodeURIComponent).join('/')};
   const path=k=>encodeURIComponent(bucket)+'/'+safePath(k);
   async function missing(r){
     if(r.status===404)return true;
@@ -46,6 +46,11 @@ export function createSupabaseBucket(env, fetcher=fetch) {
         return {body:bytes,size:bytes.length,json:async()=>JSON.parse(new TextDecoder().decode(bytes))}
       }
       return {body:r.body,size,json:()=>r.json()};
+    },
+    async list(prefix,limit=8,offset=0){
+      if(prefix!=='payment-claims')throw Error('Invalid list prefix');
+      const r=await fetcher(base+'/list/'+encodeURIComponent(bucket),{method:'POST',headers:{...auth,'Content-Type':'application/json','Cache-Control':'no-store'},body:JSON.stringify({prefix,limit,offset,sortBy:{column:'created_at',order:'desc'}}),redirect:'manual'});
+      check(r,'list');const rows=await r.json();if(!Array.isArray(rows))throw Error('Invalid list response');return rows.map(x=>x.name);
     },
     async delete(keys){
       const list=(Array.isArray(keys)?keys:[keys]).map(k=>{safePath(k);return k});

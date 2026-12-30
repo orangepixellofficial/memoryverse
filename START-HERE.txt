@@ -1,51 +1,87 @@
-MEMORYVERSE 2.0.1 — CINEMATIC EXPERIENCE & ORANGE PIXEL
-=====================================================
-Upgrade your EXISTING MemoryVerse repository. This is a source patch, not
-a separate repository. The current Cloudflare Worker name, Supabase bucket
-and existing SUPABASE_URL / SUPABASE_SECRET_KEY remain unchanged.
-Do not commit or reset any secrets. The patch preserves the manual redirect
-fix for Supabase and existing story /s/<id> URLs.
+MEMORYVERSE 2.2.0 — PAY TO PUBLISH
+===================================
+Includes the responsive studio, original logo and cinematic adventure.
+Creating and previewing are free. Every NEW published story costs INR 99.
+Existing story links continue to work. No new Supabase table or bucket required.
+The current private memoryverse-media bucket and Worker secrets stay unchanged.
 
-1. Make sure the repository is clean and up to date:
+1. In the EXISTING repository (PowerShell), first check for local changes:
    git status
    git pull --ff-only origin main
 
-2. In PowerShell, while in the existing repository folder, extract:
-   Expand-Archive -Path "$HOME\Downloads\MemoryVerse-2.0.1-Logo-Cinematic-Patch.zip" -DestinationPath "." -Force
+2. Extract the zip into that SAME repository:
+   Expand-Archive -Path "$HOME\Downloads\MemoryVerse-2.2.0-UPI-Payments-Patch.zip" -DestinationPath "." -Force
 
 3. Run:
    npm test
    git add .
-   git commit -m "MemoryVerse 2.0.1 cinematic brand experience"
+   git commit -m "MemoryVerse 2.2 Manual UPI Payments"
    git push
    npm run deploy:cloudflare
 
-4. Visit the existing Worker URL:
-   https://memoryverse-orange-pixel.orangepixell.workers.dev/
-   /create = creator; /demo = public fictional demo
-   /experience, /how-it-works, /faq, /privacy, /terms, /support = public pages.
-   Test a new story with NONPERSONAL media, open its link in a separate
-   browser, test the full adventure, and delete the test publication.
-   Also verify one previously published link opens normally.
+4. Configure YOUR merchant UPI ID (must be authorized for your business use):
+   npx wrangler@4 secret put PAYMENT_UPI_ID
+   At the hidden prompt, paste your actual receiving UPI ID.
+   Do not use the test ID from local previews. Verify the payee name.
 
-Local preview: npm start
-Worker size stays under 3 MiB compressed. Do not add large assets to the
-bundled Worker; store customer media in Supabase as before.
+5. Create a strong private admin token locally in PowerShell:
+   $bytes = New-Object byte[] 32
+   $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+   $rng.GetBytes($bytes)
+   $rng.Dispose()
+   $adminToken = -join ($bytes | ForEach-Object { $_.ToString("x2") })
+   $adminToken | Set-Clipboard
+   npx wrangler@4 secret put PAYMENT_ADMIN_TOKEN
+   At the hidden prompt paste the token from clipboard. Save it privately
+   in your password manager; do not put it in chat, GitHub, HTML or logs.
+   The admin token must be 64 lowercase hexadecimal characters.
+   After saving, clear your clipboard if sharing your device.
 
-Release notes:
-- Original animated illustrated characters; different location backgrounds,
-  walking cycles, multiple dialogues with selectable replies, cake and
-  fireworks, exchange of slices, gift handover, animated unwrapping,
-  wax-seal envelope and emerging letter, media gallery, end credits.
-- Original soundtrack is optional; the public demo uses fictional names
-  and scenery, not personal photos or videos.
-- Unlisted links are not password protected; optional timed unlock applies
-  to stored story and media. 10 files / 20 MB combined.
-- Legal pages describe current beta behavior; confirm a public Orange Pixel
-  support contact and review policy/terms before commercial launch.
-- No login, payment or paid plans, production quotas, upload abuse throttling,
-  moderation, or resumable video upload. Set storage/budget monitoring before
-  a public marketing campaign. The bundled artwork is 2D and pre-rendered,
-  not live 3D; character names are customizable, not character appearance.
-- Tests use local storage and a mocked Supabase API. Live deployment has
-  not been performed with this patch.
+6. Open the existing Worker URL:
+   https://memoryverse-orange-pixel.orangepixell.workers.dev/create
+   https://memoryverse-orange-pixel.orangepixell.workers.dev/admin
+   Private admin token: paste in the admin access screen. It remains
+   in page memory only; signing out or refreshing clears it.
+
+HOW IT WORKS
+- Buyer creates and previews free. When ready, opens paid publishing.
+- Android shows app-specific Google Pay, PhonePe and Paytm intent buttons.
+  iOS shows a Google Pay deep link; other apps can be used manually.
+  Desktop or unsupported browsers: copy UPI ID, pay in preferred phone app.
+  No generic UPI link that could route to WhatsApp; no WhatsApp integration.
+  App availability and redirect behavior depend on platform and installed app.
+- Customer submits exact 12-digit bank reference and a JPEG/PNG/WebP receipt
+  screenshot, maximum 2 MB. No PIN or password is requested.
+- Customer saves their PRIVATE recovery code. If returning on another
+  browser, restore request using that code and re-add memories.
+- Review in /admin. View receipt, then check actual bank receipt for matching
+  reference and successful INR 99 payment to your merchant account.
+  The screenshot/reference alone does NOT prove payment.
+- Approve, reject with a reason, or record a manually completed refund.
+  Decisions are final. The refund button records a refund, never sends money.
+- Customer refreshes payment status, publishes ONE story, and receives link.
+  A second publish request returns the original link; deleting a story does
+  not reopen its payment. Claims, receipts, decisions and locks remain in
+  private Supabase storage, separately from story media.
+- Support: Instagram @orangepixelofficial (link inside checkout).
+  Never ask a buyer to publicly post a receipt or recovery code.
+
+IMPORTANT BEFORE PUBLIC MARKETING
+- Validate your merchant VPA and UPI provider permissions for commercial use.
+- Test with your own controlled real payment and verify settlement, admin
+  review, link generation, and recovery. No live payment was made in testing.
+- Payment and approval records are private; confirm Supabase bucket is not
+  public and do not add public policies for payment records.
+- Handle incorrect, duplicate or failed transactions and disputed claims
+  through Instagram support. Do not approve someone else's reference.
+  Add a suitable refund and payment-record retention policy before launch.
+- Configure Cloudflare request rate limits/abuse protection and monitor
+  Supabase storage/billing. Anonymous receipt submissions otherwise can
+  consume storage. This version has no distributed rate limiter.
+- A rare interrupted publication may leave an immutable lock. Do not
+  delete locks casually; inspect actual story and payment record and use
+  support to resolve/refund. Do not publish a second story from one payment.
+- Tests cover simulated Supabase REST and local storage; exact UPI app launch
+  has NOT been tested on real Android/iOS devices.
+- Existing original stories remain accessible when payment secrets absent.
+  New publishing fails closed until the secrets are configured.

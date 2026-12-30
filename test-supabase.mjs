@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {testEnv,approvePayment,auth} from './test-payment-helper.mjs';
 import worker,{createSupabaseBucket} from './dist/server/index.js';
 const objects=new Map(),origin='https://test-project.supabase.co',secret='sb_secret_test_only';
 let calls=[];
@@ -6,7 +7,8 @@ const mock=async(url,init={})=>{
   const u=new URL(url),method=init.method||'GET',h=new Headers(init.headers);
   assert.equal(u.origin,origin);assert.equal(h.get('apikey'),secret);assert.equal(h.get('Authorization'),null);
   calls.push([method,u.pathname]);let p=u.pathname.replace('/storage/v1/object/','');
-  if(method==='POST'){const k=p.replace('memoryverse-media/','');objects.set(k,new Uint8Array(await init.body.arrayBuffer()));return Response.json({Key:k})}
+  if(method==='POST'&&p==='list/memoryverse-media'){let q=JSON.parse(init.body);assert.equal(q.prefix,'payment-claims');return Response.json([...objects.keys()].filter(k=>k.startsWith(q.prefix+'/')).map(k=>({name:k.split('/')[1]})).slice(q.offset,q.offset+q.limit))}
+  if(method==='POST'){const k=p.replace('memoryverse-media/','');if(objects.has(k))return Response.json({error:'Duplicate'},{status:409});objects.set(k,new Uint8Array(await init.body.arrayBuffer()));return Response.json({Key:k})}
   if(method==='DELETE'){assert.equal(p,'memoryverse-media');for(const k of JSON.parse(init.body).prefixes)objects.delete(k);return Response.json([])}
   const k=p.replace('authenticated/memoryverse-media/','');const v=objects.get(k);
   if(!v)return Response.json({statusCode:'404',error:'Object not found'},{status:400});
@@ -14,16 +16,16 @@ const mock=async(url,init={})=>{
   if(range){let a=Number(range[1]),b=Math.min(v.length-1,Number(range[2]));return new Response(v.slice(a,b+1),{status:206,headers:{'Content-Range':'bytes '+a+'-'+b+'/'+v.length,'Content-Length':String(b-a+1)}})}
   return new Response(v,{headers:{'Content-Length':String(v.length)}});
 };
-const env={BUCKET:createSupabaseBucket({SUPABASE_URL:origin,SUPABASE_SECRET_KEY:secret},mock)};
+const env={...testEnv,BUCKET:createSupabaseBucket({SUPABASE_URL:origin,SUPABASE_SECRET_KEY:secret},mock)};
 const fetcher=(p,init)=>worker.fetch(new Request('https://memoryverse.example'+p,init),env);
 let form=new FormData();let story={to:'Test',from:'Creator',title:'Surprise',dialogue:'Hi',dialogue2:'Walk with me',giftMessage:'For you',endMessage:'See you soon',reply1:'Yes',reply2:'No',letter:'Private letter',memoryTitle:'Memories',occasion:'birthday',theme:'garden',unlockAt:Date.now()+60000};
 form.append('story',JSON.stringify(story));const bytes=Uint8Array.of(255,216,255,0,1,2,3,4);form.append('media',new Blob([bytes],{type:'image/jpeg'}),'demo.jpg');
-let r=await fetcher('/api/publish',{method:'POST',body:form});assert.equal(r.status,201);let {id,key}=await r.json();
+const claim=await approvePayment(fetcher,form);let adminList=await fetcher('/api/admin/payments',{headers:auth(testEnv.PAYMENT_ADMIN_TOKEN)});assert.equal(adminList.status,200);assert.equal((await adminList.json()).payments[0].id,claim);assert.equal((await fetcher('/api/admin/payments/'+claim+'/receipt',{headers:auth(testEnv.PAYMENT_ADMIN_TOKEN)})).status,200);let r=await fetcher('/api/publish',{method:'POST',body:form});assert.equal(r.status,201);let {id,key}=await r.json();
 let response=await(await fetcher('/api/s/'+id)).json();assert.equal(response.letter,undefined);assert.equal((await fetcher('/api/media/'+id+'/0')).status,404);
 let k='surprises/'+id+'/story.json',s=JSON.parse(new TextDecoder().decode(objects.get(k)));s.unlockAt=0;objects.set(k,new TextEncoder().encode(JSON.stringify(s)));
 response=await(await fetcher('/api/s/'+id)).json();assert.equal(response.letter,'Private letter');assert.equal(response.dialogue2,'Walk with me');assert.equal(response.giftMessage,'For you');assert.equal(response.endMessage,'See you soon');assert.equal(response.deleteHash,undefined);
 r=await fetcher('/api/media/'+id+'/0',{headers:{Range:'bytes=0-3'}});assert.equal(r.status,206);assert.deepEqual(new Uint8Array(await r.arrayBuffer()),bytes.slice(0,4));
 assert.equal((await fetcher('/api/s/'+id,{method:'DELETE',headers:{Authorization:'Bearer '+'0'.repeat(64)}})).status,403);
 assert.equal((await fetcher('/api/s/'+id,{method:'DELETE',headers:{Authorization:'Bearer '+key}})).status,200);
-assert.equal(objects.size,0);assert.equal((await fetcher('/api/s/'+id)).status,404);
+assert.equal([...objects.keys()].filter(k=>k.startsWith('surprises/')).length,0);assert.equal((await fetcher('/api/s/'+id)).status,404);
 console.log('PASS: Supabase REST adapter, private access, scheduling, media range, deletion, missing object and secret header.');
