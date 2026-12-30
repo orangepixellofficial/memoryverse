@@ -56,7 +56,7 @@ http.createServer(async(req,res)=>{
     if(url.origin!==new URL(origin).origin){res.writeHead(400);return res.end('Invalid request URL')}
     let body;
     if(!['GET','HEAD'].includes(method)){let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>MAX){res.writeHead(413,{'Content-Type':'application/json'});res.end('{"error":"Upload exceeds 20 MB."}');return}parts.push(chunk)}body=Buffer.concat(parts)}
-    const response=await worker.fetch(new Request(url,{method:method==='HEAD'?'GET':method,headers,...(body?{body}:{} )}),{BUCKET:bucket});
+    const response=await worker.fetch(new Request(url,{method:method==='HEAD'?'GET':method,headers,...(body?{body}:{} )}),process.env.SUPABASE_URL&&process.env.SUPABASE_SECRET_KEY?{SUPABASE_URL:process.env.SUPABASE_URL,SUPABASE_SECRET_KEY:process.env.SUPABASE_SECRET_KEY,SUPABASE_BUCKET:process.env.SUPABASE_BUCKET}:{BUCKET:bucket});
     res.writeHead(response.status,Object.fromEntries(response.headers));
     if(method==='HEAD'||!response.body){await response.body?.cancel();return res.end()}
     await pipeline(Readable.fromWeb(response.body),res);

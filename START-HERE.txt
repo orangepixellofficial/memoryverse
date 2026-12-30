@@ -1,65 +1,63 @@
-MEMORYVERSE BY ORANGE PIXEL — v1.0
-=================================
-This export is independent from ChatGPT Sites. It contains the same editor,
-illustrated environments, recipient journey, upload and sharing backend.
-No personal photos or memories from Jaida's site are included.
+MEMORYVERSE 1.1 — SUPABASE STORAGE + CLOUDFLARE WORKERS
+=====================================================
+This patch keeps the same website and source repository. It removes the
+Cloudflare R2 requirement. It does not migrate previously published R2 data;
+there was no successful R2 deployment in the setup reported by the user.
 
-1. Extract this ZIP, open the extracted folder in PowerShell.
-2. Install Node.js 22 or newer, then run:
+1. Extract this patch directly into the existing MemoryVerse repository folder
+   and replace matching files. Do not overwrite or delete its .git folder.
+2. Open PowerShell in the repository:
    npm test
-   npm start
-3. Open http://localhost:3000 and create a test surprise.
-4. Push the extracted files (not the ZIP) into your own GitHub repository.
+   git add .
+   git commit -m "Switch MemoryVerse storage to Supabase"
+   git push
 
-Choose Cloudflare Workers + R2 or a Node server (e.g. Render).
-GitHub Pages ALONE cannot run the API or keep uploaded memories. A GitHub
-repository can hold the source and trigger deployment to either host.
+3. Open https://supabase.com/dashboard and create a DEDICATED project named
+   MemoryVerse (if your free project quota allows it). Avoid using the existing
+   Just Us project: secret keys grant broad access across a project.
+4. In the new project, open Storage > New bucket:
+   Name: memoryverse-media
+   Public bucket: OFF
+   File size limit: 20 MB or more if configured
+   Allowed MIME types: leave blank or include application/json, image/jpeg,
+   image/png, image/webp, video/mp4 and video/webm. Do not add broad public
+   Storage policies. The Worker authenticates and serves authorized requests.
+   The app stores both uploaded media and private story.json files in this
+   bucket, so no SQL tables are required for this version.
+5. In the new project, find Project URL (Connect or Project Settings) and the
+   server-only secret key (Settings > API Keys > Secret keys). A legacy
+   service_role key also works, but a new sb_secret_ key is preferred.
+   Do not give the key to anyone, put it in HTML or commit it to GitHub.
+6. In PowerShell, while logged into your Cloudflare account:
 
-RECOMMENDED: CLOUDFLARE WORKERS + R2
-------------------------------------
-1. Enable R2 in your own Cloudflare account (billing may be required).
-2. Run npx wrangler@4 login
-3. Run npx wrangler@4 r2 bucket create memoryverse-media
-   If you choose a different bucket name, update wrangler.toml.
-4. Run npm run deploy:cloudflare
-5. Use the Workers URL returned by Wrangler. Optional: add your own domain
-   via the Cloudflare dashboard. The whole site and its API run on that domain.
-6. For GitHub Actions deployment, set repository Actions secrets:
-   CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
-   The token must be scoped to your Cloudflare account with permission to
-   deploy Workers and use the R2 binding. Create the bucket before deploying.
-   Then open Actions > Deploy MemoryVerse to Cloudflare > Run workflow.
-   Credentials are not included in this ZIP.
+   npm run deploy:cloudflare
 
-ALTERNATIVE: RENDER OR OTHER NODE HOSTING
-----------------------------------------
-1. Connect your GitHub repo to a Node Web Service.
-2. Build command: npm run build
-   Start command: npm start
-3. Set Node version 22+; the server uses PORT provided by your host.
-4. Set PUBLIC_ORIGIN to your actual HTTPS domain, e.g. https://memory.example.com
-5. Mount a persistent disk and set DATA_DIR to its mounted path.
-   On a host with an ephemeral filesystem, published surprises and media
-   may disappear on restart/redeploy. A durable disk may require a paid plan.
-   Do not use ephemeral hosting for paying customers.
-6. Configure your own domain in your hosting service; no GitHub Pages needed.
+   This first deployment initializes the worker. It will not publish
+   surprises until Supabase is configured.
 
-BETA LIMITS
------------
-10 images/videos, 20 MB combined per surprise. JPEG, PNG, WebP, MP4, WebM.
-Draft text stays in the creator's browser, but selected files must be
-reselected after refreshing until publish succeeds. Published media
-and stories are stored on your host. Links are unlisted, not authenticated;
-anyone holding the link can open it when unlocked. The sender's private
-deletion key is saved locally; keep it safe. The creation screen is public
-on your own deployment; before monetizing, add customer authentication,
-rate limiting/storage quotas, moderation and payment verification, a clear
-privacy/data retention policy and a recovery mechanism for deletion keys.
-No payments, real customer accounts, or administrative dashboard yet.
-No custom domain or external deployment has been configured by this export.
+   npx wrangler@4 secret put SUPABASE_URL
+   (paste the URL, e.g. https://your-project.supabase.co)
 
-TESTS
------
-npm test checks client and server syntax and a mock-R2 flow for create,
-scheduled lock, unlocked retrieval, media and authorized/unauthorized
-deletion. Actual hosting should be tested using your own account.
+   npx wrangler@4 secret put SUPABASE_SECRET_KEY
+   (paste the server secret at the hidden prompt)
+
+   npm run deploy:cloudflare
+
+7. Open the Workers URL from Wrangler. Test creation using a NONPERSONAL
+   test image, ensure the share link works, and delete the test surprise.
+   Verify the test files have disappeared from your private Storage bucket.
+   Do not market the beta until these checks pass. Secret values are stored
+   separately on Cloudflare, not in the repository. The existing optional
+   GitHub Actions deployment workflow uses those same Worker secrets.
+
+Local preview: npm start uses local disk if no Supabase variables are set.
+Optional Node hosting: configure SUPABASE_URL and SUPABASE_SECRET_KEY in
+the host environment to use Supabase (do not commit an .env file).
+The Cloudflare configuration has no R2 bucket binding.
+
+Beta limits: 10 files, combined 20 MB; links are unlisted, not authenticated.
+The project has no payment integration, accounts, rate limiting, moderation,
+or commercial quotas yet. Standard Supabase uploads can be less reliable for
+large videos; resumable uploads are a future improvement. Respect your
+Supabase project storage/egress limits and monitor usage. The storage
+adapter was tested with simulated REST requests, not a live project.

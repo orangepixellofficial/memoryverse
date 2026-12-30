@@ -2,6 +2,5 @@ name = "memoryverse-orange-pixel"
 main = "dist/server/index.js"
 compatibility_date = "2026-01-01"
 
-[[r2_buckets]]
-binding = "BUCKET"
-bucket_name = "memoryverse-media"
+[vars]
+SUPABASE_BUCKET = "memoryverse-media"
