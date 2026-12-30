@@ -1,4 +1,4 @@
-// Server-only Storage adapter. It intentionally never sends the secret key to browsers.
+﻿// Server-only Storage adapter. It intentionally never sends the secret key to browsers.
 export function createSupabaseBucket(env, fetcher=fetch) {
   const raw=String(env.SUPABASE_URL||'').trim();
   const key=String(env.SUPABASE_SECRET_KEY||'').trim();
@@ -23,14 +23,14 @@ export function createSupabaseBucket(env, fetcher=fetch) {
     async put(k,v,opts={}){
       const type=opts.httpMetadata?.contentType||'application/octet-stream';
       const body=typeof v==='string'?new Blob([v],{type}):v instanceof Blob?v:new Blob([await new Response(v).arrayBuffer()],{type});
-      const r=await fetcher(base+'/'+path(k),{method:'POST',headers:{...auth,'Content-Type':type,'x-upsert':'false','Cache-Control':'private, no-store'},body,redirect:'error'});
+      const r=await fetcher(base+'/'+path(k),{method:'POST',headers:{...auth,'Content-Type':type,'x-upsert':'false','Cache-Control':'private, no-store'},body,redirect:'manual'});
       check(r,'upload');await r.body?.cancel();
     },
     async get(k,opts={}){
       const want=opts.range?.get?.('Range');
       const headers={...auth,'Cache-Control':'no-cache'};
       if(want&&/^bytes=\d*-\d*$/.test(want))headers.Range=want;
-      const r=await fetcher(base+'/authenticated/'+path(k),{headers,redirect:'error'});
+      const r=await fetcher(base+'/authenticated/'+path(k),{headers,redirect:'manual'});
       if(await missing(r)){await r.body?.cancel();return null}
       check(r,'download');
       const range=r.headers.get('content-range')?.match(/^bytes (\d+)-(\d+)\/(\d+)$/);
@@ -50,8 +50,9 @@ export function createSupabaseBucket(env, fetcher=fetch) {
     async delete(keys){
       const list=(Array.isArray(keys)?keys:[keys]).map(k=>{safePath(k);return k});
       if(!list.length)return;
-      const r=await fetcher(base+'/'+encodeURIComponent(bucket),{method:'DELETE',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({prefixes:list}),redirect:'error'});
+      const r=await fetcher(base+'/'+encodeURIComponent(bucket),{method:'DELETE',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({prefixes:list}),redirect:'manual'});
       check(r,'delete');await r.body?.cancel();
     }
   };
 }
+
