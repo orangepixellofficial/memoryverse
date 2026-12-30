@@ -34,7 +34,8 @@ async function adminLoginAllowed(req,env){
  return ++entry.count<=5;
 }
 async function adminLogin(req,env){
- if(!adminReady(env))return fail('Admin password is not configured. Contact the owner.',503);
+ if(adminPasswordSet(env)&&!adminPasswordValid(env))return fail('Configured admin password must be 16–128 characters. Reset PAYMENT_ADMIN_PASSWORD in Cloudflare.',503);
+ if(!adminReady(env))return fail('Admin password secret is missing or empty. Set PAYMENT_ADMIN_PASSWORD on this Worker.',503);
  if(!await adminLoginAllowed(req,env))return fail('Too many login attempts. Wait one minute and try again.',429);
  let v;try{v=await requestJSON(req)}catch{return fail('Invalid login request',400)}
  const password=v?.password;

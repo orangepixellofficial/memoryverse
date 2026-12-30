@@ -1,4 +1,4 @@
-MEMORYVERSE 2.2.1 — ADMIN PASSWORD LOGIN
+MEMORYVERSE 2.2.2 — ADMIN PASSWORD LOGIN
 ===================================
 Includes the responsive studio, original logo and cinematic adventure.
 Creating and previewing are free. Every NEW published story costs INR 99.
@@ -10,12 +10,12 @@ The current private memoryverse-media bucket and Worker secrets stay unchanged.
    git pull --ff-only origin main
 
 2. Extract the zip into that SAME repository:
-   Expand-Archive -Path "$HOME\Downloads\MemoryVerse-2.2.1-Admin-Password-Patch.zip" -DestinationPath "." -Force
+   Expand-Archive -Path "$HOME\Downloads\MemoryVerse-2.2.2-Admin-Secret-Fix.zip" -DestinationPath "." -Force
 
 3. Run:
    npm test
    git add .
-   git commit -m "MemoryVerse 2.2.1 Admin Password Login"
+   git commit -m "MemoryVerse 2.2.2 Admin Secret Fix"
    git push
    npm run deploy:cloudflare
 

@@ -29,3 +29,27 @@ assert.equal((await fetcher('/api/s/'+id,{method:'DELETE',headers:{Authorization
 assert.equal((await fetcher('/api/s/'+id,{method:'DELETE',headers:{Authorization:'Bearer '+key}})).status,200);
 assert.equal([...objects.keys()].filter(k=>k.startsWith('surprises/')).length,0);assert.equal((await fetcher('/api/s/'+id)).status,404);
 console.log('PASS: Supabase REST adapter, private access, scheduling, media range, deletion, missing object and secret header.');
+
+// Simulate runtime-provided secrets that are accessible by name but not enumerable.
+const adminPassword='Regression-test-password!42';
+const runtimeBindings={SUPABASE_URL:origin,SUPABASE_SECRET_KEY:secret,SUPABASE_BUCKET:'memoryverse-media'};
+let limitCalls=0;
+Object.defineProperties(runtimeBindings,{
+ PAYMENT_ADMIN_PASSWORD:{value:adminPassword},
+ PAYMENT_UPI_ID:{value:'testmerchant@example'},
+ ADMIN_LOGIN_LIMITER:{value:{async limit(){limitCalls++;return {success:true}}}}
+});
+const realFetch=globalThis.fetch;
+try{
+ globalThis.fetch=mock;
+ const request=(path,init)=>worker.fetch(new Request('https://memoryverse.example'+path,init),runtimeBindings);
+ const login=await request('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:adminPassword})});
+ assert.equal(login.status,200,await login.clone().text());
+ assert.equal(limitCalls,1);
+ const {session}=await login.json();
+ const queue=await request('/api/admin/payments',{headers:auth(session)});
+ assert.equal(queue.status,200);
+ assert.equal((await queue.json()).payments[0].id,claim);
+ assert.equal((await(await request('/api/payment/config')).json()).enabled,true);
+}finally{globalThis.fetch=realFetch}
+console.log('PASS: non-enumerable Worker secret and rate-limiter bindings survive Supabase adapter initialization.');
