@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import {generateKeyPairSync,createPrivateKey,createPublicKey,verify,createDecipheriv,diffieHellman,hkdfSync} from 'node:crypto';
+import worker from './dist/server/index.js';
+import {auth,receiptForm} from './test-payment-helper.mjs';
+const objects=new Map(),bucket={async put(k,v){if(objects.has(k))throw Error('exists');objects.set(k,typeof v==='string'?v:new Uint8Array(await new Response(v).arrayBuffer()))},async get(k){if(!objects.has(k))return null;const v=objects.get(k);return {body:v,size:v.length,json:async()=>JSON.parse(v)}},async list(prefix,lim,offset){return [...objects.keys()].filter(k=>k.startsWith(prefix+'/')).map(k=>k.split('/')[1]).slice(offset,offset+lim)},async delete(k){for(const name of Array.isArray(k)?k:[k])objects.delete(name)}};
+const vapid=generateKeyPairSync('ec',{namedCurve:'prime256v1'}),vapidJwk=vapid.privateKey.export({format:'jwk'});
+const client=generateKeyPairSync('ec',{namedCurve:'prime256v1'});const clientJwk=client.publicKey.export({format:'jwk'}),clientRaw=Buffer.concat([Buffer.from([4]),Buffer.from(clientJwk.x,'base64url'),Buffer.from(clientJwk.y,'base64url')]);const secret=crypto.getRandomValues(new Uint8Array(16)),subscription={endpoint:'https://fcm.googleapis.com/fcm/send/test-only',keys:{p256dh:clientRaw.toString('base64url'),auth:Buffer.from(secret).toString('base64url')}};
+const env={BUCKET:bucket,PAYMENT_UPI_ID:'testmerchant@example',PAYMENT_ADMIN_PASSWORD:'Test-admin-password-123!',ADMIN_PUSH_VAPID_KEY:JSON.stringify(vapidJwk)};
+let alertCount=0,receivedPayloads=[],jobs=[],responseStatus=201;
+const previousFetch=globalThis.fetch;
+globalThis.fetch=async(url,opts)=>{
+ assert.equal(String(url),subscription.endpoint);assert.equal(opts.redirect,'manual');assert.equal(opts.headers['Content-Encoding'],'aes128gcm');
+ const match=opts.headers.Authorization.match(/^vapid t=([^,]+), k=(.+)$/);assert.ok(match);const [header,claims,sig]=match[1].split('.');
+ assert.equal(JSON.parse(Buffer.from(claims,'base64url')).aud,'https://fcm.googleapis.com');
+ assert.ok(verify('sha256',Buffer.from(header+'.'+claims),{key:vapid.publicKey,dsaEncoding:'ieee-p1363'},Buffer.from(sig,'base64url')));
+ const body=Buffer.from(opts.body),salt=body.subarray(0,16),sender=body.subarray(21,21+body[20]);assert.equal(body.readUInt32BE(16),4096);assert.equal(sender.length,65);
+ const senderKey=createPublicKey({key:{kty:'EC',crv:'P-256',x:sender.subarray(1,33).toString('base64url'),y:sender.subarray(33).toString('base64url')},format:'jwk'});
+ const shared=diffieHellman({privateKey:client.privateKey,publicKey:senderKey});
+ const ikm=hkdfSync('sha256',shared,secret,Buffer.concat([Buffer.from('WebPush: info\0'),clientRaw,sender]),32);
+ const cek=hkdfSync('sha256',ikm,salt,Buffer.from('Content-Encoding: aes128gcm\0'),16),nonce=hkdfSync('sha256',ikm,salt,Buffer.from('Content-Encoding: nonce\0'),12);
+ const ciphertext=body.subarray(21+sender.length),decipher=createDecipheriv('aes-128-gcm',cek,nonce);decipher.setAuthTag(ciphertext.subarray(-16));const plain=Buffer.concat([decipher.update(ciphertext.subarray(0,-16)),decipher.final()]);assert.equal(plain.at(-1),2);receivedPayloads.push(JSON.parse(plain.subarray(0,-1)));
+ alertCount++;return new Response(null,{status:responseStatus});
+};
+try{
+ const call=(p,opts={})=>worker.fetch(new Request('https://memoryverse.example'+p,opts),env,{waitUntil:p=>jobs.push(p)});
+ const login=await call('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:env.PAYMENT_ADMIN_PASSWORD})});assert.equal(login.status,200);const {session}=await login.json();
+ const post=(route,data=subscription,token=session)=>call('/api/admin/push/'+route,{method:'POST',headers:{...auth(token),'Content-Type':'application/json'},body:JSON.stringify(data)});
+ assert.equal((await call('/api/admin/push/config')).status,401);
+ assert.equal((await call('/admin.webmanifest')).status,200);
+ assert.match(await (await call('/admin')).text(),/rel="manifest"/);
+ assert.equal((await call('/admin-sw.js')).status,200);
+ assert.equal((await call('/admin-icon.png')).status,200);
+ assert.equal((await post('subscribe',{...subscription,endpoint:'https://example.com/private'})).status,400);
+ assert.equal((await post('subscribe',subscription,'b'.repeat(64))).status,401);
+ assert.equal((await post('subscribe')).status,200);
+ assert.equal((await post('test')).status,200);
+ assert.equal(receivedPayloads[0].test,true);
+ const claim=()=>call('/api/payment/claim',{method:'POST',body:receiptForm('123456789012','c'.repeat(64))});
+ assert.equal((await claim()).status,201);await Promise.all(jobs);assert.equal(alertCount,2);assert.deepEqual(receivedPayloads[1],{payment:true});
+ assert.equal((await claim()).status,201);await Promise.all(jobs);assert.equal(alertCount,2);
+ responseStatus=410;assert.equal((await post('test')).status,410);assert.equal([...objects.keys()].filter(k=>k.startsWith('notification-subscriptions/')).length,0);
+ assert.equal((await post('subscribe')).status,200);assert.equal((await post('unsubscribe')).status,200);
+ assert.equal([...objects.keys()].filter(k=>k.startsWith('notification-subscriptions/')).length,0);
+ console.log('PASS: authenticated subscription, VAPID signature, independent push payload decryption, new-receipt alert, retry deduplication, expired device removal, manifest and service worker.');
+}finally{globalThis.fetch=previousFetch}

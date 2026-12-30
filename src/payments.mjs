@@ -48,7 +48,7 @@ async function authorizedClaim(env,id,token){if(!claimID(id)||!claimID(token))re
 async function requestJSON(req){if(!req.headers.get('Content-Type')?.startsWith('application/json'))throw Error('Expected JSON');const raw=await req.text();if(raw.length>2048)throw Error('Request too large');return JSON.parse(raw)}
 function paymentConfig(env){return {enabled:!!paymentReady(env),amount:PRICE,currency:'INR',upi:paymentReady(env)?env.PAYMENT_UPI_ID:'',support:'https://www.instagram.com/orangepixelofficial/',merchant:'Orange Pixel'}}
 async function claimStatus(env,id,c){const proof=await env.BUCKET.get(receiptPath(id));const receiptReady=!!proof;if(proof?.body?.cancel)await proof.body.cancel();const d=await readRecord(env,decisionPath(id));const lock=d?.status==='approved'?await readRecord(env,lockPath(id)):null;let status=d?.status||'pending';if(lock){const story=await getStory(env,lock.storyId);status=story?'published':'locked';}return {id,status,receiptReady,amount:c.amount,createdAt:c.createdAt,decisionAt:d?.createdAt||null,reason:d?.reason||'',storyId:status==='published'?lock.storyId:null}}
-async function paymentRouter(req,env,p,u){
+async function paymentRouter(req,env,p,u,ctx){
 if(p==='/api/payment/config'&&req.method==='GET')return json(paymentConfig(env));
 if(!p.startsWith('/api/payment/')&&!p.startsWith('/api/admin/'))return null;
 if(req.headers.get('Origin')&&req.headers.get('Origin')!==u.origin)return fail('Invalid origin',403);
@@ -67,7 +67,7 @@ if(p==='/api/payment/claim'&&req.method==='POST'){
  }
  if(claim.receiptType!==proof.type)return fail('Retry with the same receipt image format.');
  let present=await env.BUCKET.get(receiptPath(id));if(present?.body?.cancel)await present.body.cancel();
- if(!present){try{await env.BUCKET.put(receiptPath(id),proof.stream(),{httpMetadata:{contentType:proof.type}})}catch(e){present=await env.BUCKET.get(receiptPath(id));if(!present)throw e;if(present?.body?.cancel)await present.body.cancel()}}
+ if(!present){try{await env.BUCKET.put(receiptPath(id),proof.stream(),{httpMetadata:{contentType:proof.type}});if(pushKeys(env)){const task=notifyAdminPayment(env,u.origin);if(ctx?.waitUntil)ctx.waitUntil(task);else await task}}catch(e){present=await env.BUCKET.get(receiptPath(id));if(!present)throw e;if(present?.body?.cancel)await present.body.cancel()}}
  return json(await claimStatus(env,id,claim),201)
 
 }
@@ -75,6 +75,7 @@ const statusMatch=p.match(/^\/api\/payment\/status\/([a-f0-9]{64})$/);
 if(statusMatch&&req.method==='GET'){const c=await authorizedClaim(env,statusMatch[1],credentials(req));return c?json(await claimStatus(env,c.id,c)):fail('Payment request not found.',404)}
 if(p.startsWith('/api/admin/')){
  if(!await adminAuthorized(req,env))return fail('Sign in to the admin panel.',401);
+ if(p.startsWith('/api/admin/push/'))return pushApi(req,env,p,u);
  if(p==='/api/admin/payments'&&req.method==='GET'){
    const offset=Math.max(0,Math.min(100000,Math.floor(Number(u.searchParams.get('offset'))||0))),limit=8;
    const items=await env.BUCKET.list('payment-claims',limit,offset);

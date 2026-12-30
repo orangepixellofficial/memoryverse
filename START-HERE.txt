@@ -1,84 +1,63 @@
-MEMORYVERSE 2.2.2 — ADMIN PASSWORD LOGIN
-===================================
-Includes the responsive studio, original logo and cinematic adventure.
-Creating and previewing are free. Every NEW published story costs INR 99.
-Existing story links continue to work. No new Supabase table or bucket required.
-The current private memoryverse-media bucket and Worker secrets stay unchanged.
+MEMORYVERSE 3.0 — PREMIUM STUDIO + MOBILE ADMIN ALERTS
+========================================================
+New creator/checkout/admin experience. Existing cinematic story scenes, links,
+payments and private storage stay compatible. No new Supabase table or bucket.
 
-1. In the EXISTING repository (PowerShell), first check for local changes:
+1. In your EXISTING MemoryVerse repository (PowerShell):
    git status
    git pull --ff-only origin main
+   Expand-Archive -Path "$HOME\Downloads\MemoryVerse-3.0-Premium-Studio.zip" -DestinationPath "." -Force
 
-2. Extract the zip into that SAME repository:
-   Expand-Archive -Path "$HOME\Downloads\MemoryVerse-2.2.2-Admin-Secret-Fix.zip" -DestinationPath "." -Force
-
-3. Run:
+2. Test and deploy:
    npm test
    git add .
-   git commit -m "MemoryVerse 2.2.2 Admin Secret Fix"
+   git commit -m "MemoryVerse 3.0 Premium Studio"
    git push
    npm run deploy:cloudflare
 
-4. Configure YOUR merchant UPI ID (must be authorized for your business use):
-   npx wrangler@4 secret put PAYMENT_UPI_ID
-   At the hidden prompt, paste your actual receiving UPI ID.
-   Do not use the test ID from local previews. Verify the payee name.
+3. Configure mobile notifications ONCE, using a new private VAPID key:
+   node generate-push-key.mjs | npx wrangler@4 secret put ADMIN_PUSH_VAPID_KEY
+   This creates and sends the key directly to Cloudflare. Never share its value.
+   Do not regenerate the key on future updates; rotating it requires re-enabling
+   alerts on each device. Keep existing PAYMENT_ADMIN_PASSWORD, PAYMENT_UPI_ID,
+   SUPABASE_URL and SUPABASE_SECRET_KEY unchanged.
 
-5. Set your own strong admin password (16–128 characters):
-   npx wrangler@4 secret put PAYMENT_ADMIN_PASSWORD
-   Type your chosen password at the hidden prompt, then press Enter.
-   Do not share it or put it in GitHub. Use a password manager.
-   You do not need a generated token. Existing PAYMENT_ADMIN_TOKEN can stay
-   configured; after setting the password it cannot directly log in.
-   Without the new password, the old token is still accepted temporarily.
-
-6. Open the existing Worker URL:
+4. On iPhone (iOS 16.4 or later), open Safari:
    https://memoryverse-orange-pixel.orangepixell.workers.dev/admin
-   Enter your chosen password, then Sign in. Sessions expire after 30 minutes.
-   Refreshing or signing out clears the session from page memory.
-   Changing the password invalidates existing sessions.
-   Five login attempts per minute per IP/location are allowed.
-   The admin queue works independently of the merchant UPI setting.
+   Share > Add to Home Screen. Open the new MemoryVerse Admin icon.
+   Sign in with your existing admin password. Tap Enable alerts, then Allow.
+   Tap Test alert. Check the actual notification on your phone.
+   Android: open /admin in a supported secure browser, sign in, Enable alerts.
+   The admin dashboard automatically checks for updated requests while open.
+   Mobile Web Push is best-effort, depends on OS/browser/permission/network.
+   It sends only a generic alert, not the receipt, reference or personal data.
+   Disable alerts on old devices; disconnecting a device deletes its record.
 
-HOW IT WORKS
-- Buyer creates and previews free. When ready, opens paid publishing.
-- Android shows app-specific Google Pay, PhonePe and Paytm intent buttons.
-  iOS shows a Google Pay deep link; other apps can be used manually.
-  Desktop or unsupported browsers: copy UPI ID, pay in preferred phone app.
-  No generic UPI link that could route to WhatsApp; no WhatsApp integration.
-  App availability and redirect behavior depend on platform and installed app.
-- Customer submits exact 12-digit bank reference and a JPEG/PNG/WebP receipt
-  screenshot, maximum 2 MB. No PIN or password is requested.
-- Customer saves their PRIVATE recovery code. If returning on another
-  browser, restore request using that code and re-add memories.
-- Review in /admin. View receipt, then check actual bank receipt for matching
-  reference and successful INR 99 payment to your merchant account.
-  The screenshot/reference alone does NOT prove payment.
-- Approve, reject with a reason, or record a manually completed refund.
-  Decisions are final. The refund button records a refund, never sends money.
-- Customer refreshes payment status, publishes ONE story, and receives link.
-  A second publish request returns the original link; deleting a story does
-  not reopen its payment. Claims, receipts, decisions and locks remain in
-  private Supabase storage, separately from story media.
-- Support: Instagram @orangepixelofficial (link inside checkout).
-  Never ask a buyer to publicly post a receipt or recovery code.
+5. Test buyer flow:
+   https://memoryverse-orange-pixel.orangepixell.workers.dev/create
+   Create and preview free, then open checkout. Pay exactly INR 99 only when
+   testing a genuine transaction. The generic UPI link asks the phone to open
+   a compatible app. Browser/OS decides which app opens; iOS and embedded
+   browsers may not support generic UPI opening. Copy UPI ID and pay manually
+   using the preferred app when necessary. No specific app is forced.
+   Submit the actual 12-digit bank reference and screenshot. The client
+   compresses supported oversized images to a 2 MB maximum upload.
+   Once received, an alert is sent to registered admin devices (best-effort).
+   In /admin, View receipt and Review transaction. Check actual bank receipt,
+   reference, amount and recipient before approving. Screenshot is NOT proof.
+   The buyer can refresh payment status to publish ONE shareable story.
+   Save private recovery code; do not post it publicly or pay twice.
 
-IMPORTANT BEFORE PUBLIC MARKETING
-- Validate your merchant VPA and UPI provider permissions for commercial use.
-- Test with your own controlled real payment and verify settlement, admin
-  review, link generation, and recovery. No live payment was made in testing.
-- Payment and approval records are private; confirm Supabase bucket is not
-  public and do not add public policies for payment records.
-- Handle incorrect, duplicate or failed transactions and disputed claims
-  through Instagram support. Do not approve someone else's reference.
-  Add a suitable refund and payment-record retention policy before launch.
-- Configure Cloudflare request rate limits/abuse protection and monitor
-  Supabase storage/billing. Anonymous receipt submissions otherwise can
-  consume storage. This version has no distributed rate limiter.
-- A rare interrupted publication may leave an immutable lock. Do not
-  delete locks casually; inspect actual story and payment record and use
-  support to resolve/refund. Do not publish a second story from one payment.
-- Tests cover simulated Supabase REST and local storage; exact UPI app launch
-  has NOT been tested on real Android/iOS devices.
-- Existing original stories remain accessible when payment secrets absent.
-  New publishing fails closed until the secrets are configured.
+IMPORTANT
+- Admin sign-in uses the existing password (16 to 128 characters); sessions
+  expire after 30 minutes. Refreshing or closing the page clears the session.
+- Keep the Supabase bucket private. Notification subscriptions are stored in
+  the same private bucket under notification-subscriptions/.
+- Approval decisions are final. Record refund does not send money.
+- Verify your merchant UPI provider authorizes commercial payments. Review
+  privacy, retention, refund and abuse policies before public marketing.
+- Existing links/data remain unchanged. Test actual live device notifications,
+  UPI app selection, payment settlement, receipt submission and publishing.
+- Automated tests cover local Worker, simulated Supabase, password login,
+  payment flow, encrypted push requests, subscription auth and retry dedupe.
+  Actual phone notification delivery and generic UPI launch are not tested.

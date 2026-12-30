@@ -1,6 +1,6 @@
 {
   "name": "memoryverse-orange-pixel",
-  "version": "2.2.2",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,7 +9,7 @@
   "scripts": {
     "build": "node build.mjs",
     "start": "node build.mjs && node server.mjs",
-    "test": "node build.mjs && node --check dist/server/index.js && node test.mjs && node test-supabase.mjs && node test-payments.mjs",
+    "test": "node build.mjs && node --check dist/server/index.js && node test.mjs && node test-supabase.mjs && node test-payments.mjs && node test-checkout-client.mjs && node test-push.mjs",
     "deploy:cloudflare": "npm run build && npx --yes wrangler@4 deploy",
     "dev": "node build.mjs && node server.mjs"
   }
