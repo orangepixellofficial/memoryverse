@@ -18,3 +18,11 @@ assert.equal(login.status,200);const {session}=await login.json();
 const queue=await worker.fetch(new Request('https://test.example/api/admin/payments',{headers:{Authorization:'Bearer '+session}}),env);
 assert.equal(queue.status,200);assert.equal((await queue.json()).payments[0].reference,'987654321098');
 console.log('PASS: checkout handler validation, mocked image resizing, actual Worker submission, saved receipt and admin queue.');
+
+const couponResponse=await worker.fetch(new Request('https://test.example/api/admin/coupons',{method:'POST',headers:{Authorization:'Bearer '+session,'Content-Type':'application/json'},body:JSON.stringify({days:7})}),env);
+assert.equal(couponResponse.status,201);const coupon=await couponResponse.json();
+nodes['coupon-code']={value:coupon.code};nodes['redeem-coupon']={disabled:false,isConnected:true};nodes['coupon-feedback']={hidden:true,textContent:'',dataset:{}};
+await context.window.redeemGiftCoupon();assert.match(nodes['coupon-feedback'].textContent,/existing request/);
+stored.delete('mv-payment');runInNewContext('paymentStatus=null;',context);
+await context.window.redeemGiftCoupon();assert.equal(context.renderedStatus.kind,'coupon');assert.equal(context.renderedStatus.amount,0);assert.equal(context.renderedStatus.status,'approved');assert.ok(JSON.parse(stored.get('mv-payment')).token);
+console.log('PASS: coupon checkout handler, active-payment protection, successful free redemption and recovery state.');

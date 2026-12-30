@@ -3,6 +3,44 @@
 const PRICE=9900;
 const claimID=s=>/^[a-f0-9]{64}$/.test(s||'');
 const claimPath=id=>'payment-claims/'+id+'.json',decisionPath=id=>'payment-decisions/'+id+'.json',lockPath=id=>'payment-locks/'+id+'.json',receiptPath=id=>'payment-receipts/'+id+'.img';
+const couponPath=id=>'coupons/'+id+'.json',couponUsePath=id=>'coupon-uses/'+id+'.json';
+const normalizeCoupon=value=>String(value||'').trim().toUpperCase().replace(/[\s-]/g,'');
+const couponId=code=>hash('mv-coupon:'+code);
+async function createCoupon(env,v){
+ const label=String(v?.label||'').trim().slice(0,80),days=Number(v?.days||7);
+ if(![1,7,30].includes(days))return fail('Choose a 1, 7 or 30 day expiry.');
+ const raw=hex(12).toUpperCase(),code='MV-'+raw.match(/.{4}/g).join('-'),id=await couponId(normalizeCoupon(code)),createdAt=Date.now();
+ const coupon={id,label,suffix:raw.slice(-4),createdAt,expires:createdAt+days*86400000};
+ await createRecord(env,couponPath(id),coupon);return json({...coupon,code},201)
+}
+async function redeemCoupon(req,env){
+ let v;try{v=await requestJSON(req)}catch{return fail('Invalid coupon request')}
+ const code=normalizeCoupon(v?.code),token=v?.token;
+ if(!/^MV[A-F0-9]{24}$/.test(code)||!claimID(token))return fail('Enter a valid MemoryVerse coupon code.');
+ const id=await couponId(code),coupon=await readRecord(env,couponPath(id));
+ if(!coupon)return fail('Invalid or unavailable coupon.',404);
+ let used=await readRecord(env,couponUsePath(id));
+ if(used){if(used.kind!=='coupon'||!await equalSecret(await hash(token),used.tokenHash))return fail('This coupon has already been redeemed or revoked.',409)}
+ else{
+   if(coupon.expires<=Date.now())return fail('This coupon has expired.',410);
+   const claim={id,kind:'coupon',tokenHash:await hash(token),amount:0,currency:'INR',createdAt:Date.now()};
+   try{await createRecord(env,couponUsePath(id),claim);used=claim}catch(e){used=await readRecord(env,couponUsePath(id));if(!used)throw e;if(used.kind!=='coupon'||!await equalSecret(await hash(token),used.tokenHash))return fail('This coupon has already been redeemed or revoked.',409)}
+ }
+ return json(await claimStatus(env,id,used),201);
+}
+async function couponAdmin(req,env,p,u){
+ if(p==='/api/admin/coupons'&&req.method==='POST'){let v;try{v=await requestJSON(req)}catch{return fail('Invalid request')}return createCoupon(env,v)}
+ if(p==='/api/admin/coupons'&&req.method==='GET'){
+  const offset=Math.max(0,Math.min(100000,Math.floor(Number(u.searchParams.get('offset'))||0))),limit=8,items=await env.BUCKET.list('coupons',limit,offset);
+  const coupons=await Promise.all(items.filter(x=>/^[a-f0-9]{64}\.json$/.test(x)).map(async name=>{const id=name.slice(0,-5),c=await readRecord(env,couponPath(id));if(!c)return null;const use=await readRecord(env,couponUsePath(id));let status=use?.kind==='revoked'?'revoked':use?.kind==='coupon'?'redeemed':c.expires<=Date.now()?'expired':'available';if(status==='redeemed'){const lock=await readRecord(env,lockPath(id));if(lock)status=await getStory(env,lock.storyId)?'published':'consumed'}return {...c,status}}));
+  return json({coupons:coupons.filter(Boolean),offset,next:items.length===limit?offset+limit:null})
+ }
+ const match=p.match(/^\/api\/admin\/coupons\/([a-f0-9]{64})\/revoke$/);
+ if(match&&req.method==='POST'){const id=match[1];if(!await readRecord(env,couponPath(id)))return fail('Coupon not found',404);
+  try{await createRecord(env,couponUsePath(id),{id,kind:'revoked',createdAt:Date.now()});return json({ok:true})}catch(e){if(await readRecord(env,couponUsePath(id)))return fail('Coupon has already been redeemed or revoked.',409);throw e}
+ }
+ return fail('Not found',404)
+}
 const adminPasswordSet=env=>typeof env.PAYMENT_ADMIN_PASSWORD==='string'&&env.PAYMENT_ADMIN_PASSWORD.length>0;
 const adminPasswordValid=env=>adminPasswordSet(env)&&env.PAYMENT_ADMIN_PASSWORD.length>=16&&env.PAYMENT_ADMIN_PASSWORD.length<=128;
 const adminReady=env=>adminPasswordSet(env)?adminPasswordValid(env):claimID(env.PAYMENT_ADMIN_TOKEN);
@@ -44,16 +82,17 @@ async function adminLogin(req,env){
  if(!valid)return fail('Incorrect password.',401);
  return json(await createAdminSession(env));
 }
-async function authorizedClaim(env,id,token){if(!claimID(id)||!claimID(token))return null;const c=await readRecord(env,claimPath(id));if(!c||!await equalSecret(await hash(token),c.tokenHash))return null;return c}
+async function authorizedClaim(env,id,token){if(!claimID(id)||!claimID(token))return null;const c=await readRecord(env,claimPath(id))||await readRecord(env,couponUsePath(id));if(!c||c.kind==='revoked'||!await equalSecret(await hash(token),c.tokenHash))return null;return c}
 async function requestJSON(req){if(!req.headers.get('Content-Type')?.startsWith('application/json'))throw Error('Expected JSON');const raw=await req.text();if(raw.length>2048)throw Error('Request too large');return JSON.parse(raw)}
 function paymentConfig(env){return {enabled:!!paymentReady(env),amount:PRICE,currency:'INR',upi:paymentReady(env)?env.PAYMENT_UPI_ID:'',support:'https://www.instagram.com/orangepixelofficial/',merchant:'Orange Pixel'}}
-async function claimStatus(env,id,c){const proof=await env.BUCKET.get(receiptPath(id));const receiptReady=!!proof;if(proof?.body?.cancel)await proof.body.cancel();const d=await readRecord(env,decisionPath(id));const lock=d?.status==='approved'?await readRecord(env,lockPath(id)):null;let status=d?.status||'pending';if(lock){const story=await getStory(env,lock.storyId);status=story?'published':'locked';}return {id,status,receiptReady,amount:c.amount,createdAt:c.createdAt,decisionAt:d?.createdAt||null,reason:d?.reason||'',storyId:status==='published'?lock.storyId:null}}
+async function claimStatus(env,id,c){const isCoupon=c.kind==='coupon',proof=isCoupon?null:await env.BUCKET.get(receiptPath(id));const receiptReady=!!proof;if(proof?.body?.cancel)await proof.body.cancel();const d=isCoupon?{status:'approved',createdAt:c.createdAt}:await readRecord(env,decisionPath(id));const lock=d?.status==='approved'?await readRecord(env,lockPath(id)):null;let status=d?.status||'pending';if(lock){const story=await getStory(env,lock.storyId);status=story?'published':'locked';}return {id,status,kind:isCoupon?'coupon':'payment',receiptReady,amount:c.amount,createdAt:c.createdAt,decisionAt:d?.createdAt||null,reason:d?.reason||'',storyId:status==='published'?lock.storyId:null}}
 async function paymentRouter(req,env,p,u,ctx){
 if(p==='/api/payment/config'&&req.method==='GET')return json(paymentConfig(env));
 if(!p.startsWith('/api/payment/')&&!p.startsWith('/api/admin/'))return null;
 if(req.headers.get('Origin')&&req.headers.get('Origin')!==u.origin)return fail('Invalid origin',403);
 if(p==='/api/admin/login'&&req.method==='POST')return adminLogin(req,env);
 if(p.startsWith('/api/payment/')&&!paymentReady(env))return fail('Payments are not configured. Preview remains free.',503);
+if(p==='/api/payment/coupon/redeem'&&req.method==='POST')return redeemCoupon(req,env);
 if(p==='/api/payment/claim'&&req.method==='POST'){
  if(!req.headers.get('Content-Type')?.startsWith('multipart/form-data')||Number(req.headers.get('Content-Length')||0)>2*1024*1024+16384)return fail('Attach one receipt image, maximum 2 MB.',413);
  let v;try{v=await req.formData()}catch{return fail('Invalid claim')}
@@ -75,6 +114,7 @@ const statusMatch=p.match(/^\/api\/payment\/status\/([a-f0-9]{64})$/);
 if(statusMatch&&req.method==='GET'){const c=await authorizedClaim(env,statusMatch[1],credentials(req));return c?json(await claimStatus(env,c.id,c)):fail('Payment request not found.',404)}
 if(p.startsWith('/api/admin/')){
  if(!await adminAuthorized(req,env))return fail('Sign in to the admin panel.',401);
+ if(p.startsWith('/api/admin/coupons'))return couponAdmin(req,env,p,u);
  if(p.startsWith('/api/admin/push/'))return pushApi(req,env,p,u);
  if(p==='/api/admin/payments'&&req.method==='GET'){
    const offset=Math.max(0,Math.min(100000,Math.floor(Number(u.searchParams.get('offset'))||0))),limit=8;
@@ -105,7 +145,7 @@ async function authorizePublishing(env,form){
  if(!paymentReady(env))return {error:fail('Publishing is not available until payments are configured.',503)};
  const id=String(form.get('paymentId')||''),token=String(form.get('paymentToken')||''),c=await authorizedClaim(env,id,token);
  if(!c)return {error:fail('Payment approval required.',402)};
- const d=await readRecord(env,decisionPath(id));if(d?.status!=='approved'||c.amount!==PRICE)return {error:fail('Your ₹99 payment has not been approved.',402)};
+ const d=c.kind==='coupon'?{status:'approved'}:await readRecord(env,decisionPath(id));if(d?.status!=='approved'||(c.kind==='coupon'?c.amount!==0:c.amount!==PRICE))return {error:fail('Your ₹99 payment has not been approved.',402)};
  const storyId=(await hash('mv-story:'+token+':'+id)).slice(0,32),key=await hash('mv-delete:'+token+':'+id);
  const old=await readRecord(env,lockPath(id));
  if(old){const story=await getStory(env,storyId);return story?{existing:json({id:storyId,key},200)}:{error:fail('This payment is already being used or was consumed. Contact support if no link is available.',409)}}

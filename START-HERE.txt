@@ -1,4 +1,4 @@
-MEMORYVERSE 3.0 — PREMIUM STUDIO + MOBILE ADMIN ALERTS
+MEMORYVERSE 3.1 — PREMIUM STUDIO + MOBILE ADMIN ALERTS
 ========================================================
 New creator/checkout/admin experience. Existing cinematic story scenes, links,
 payments and private storage stay compatible. No new Supabase table or bucket.
@@ -6,12 +6,12 @@ payments and private storage stay compatible. No new Supabase table or bucket.
 1. In your EXISTING MemoryVerse repository (PowerShell):
    git status
    git pull --ff-only origin main
-   Expand-Archive -Path "$HOME\Downloads\MemoryVerse-3.0-Premium-Studio.zip" -DestinationPath "." -Force
+   Expand-Archive -Path "$HOME\Downloads\MemoryVerse-3.1-Gift-Coupons.zip" -DestinationPath "." -Force
 
 2. Test and deploy:
    npm test
    git add .
-   git commit -m "MemoryVerse 3.0 Premium Studio"
+   git commit -m "MemoryVerse 3.1 Gift Coupons"
    git push
    npm run deploy:cloudflare
 
@@ -61,3 +61,16 @@ IMPORTANT
 - Automated tests cover local Worker, simulated Supabase, password login,
   payment flow, encrypted push requests, subscription auth and retry dedupe.
   Actual phone notification delivery and generic UPI launch are not tested.
+
+GIFT COUPONS (FREE PUBLISHING)
+- Sign in to /admin, find Gift coupons, enter a private label, choose expiry,
+  and generate a code. Copy immediately: the full code is displayed only once.
+- Send privately to one customer. At /create > Publish > Have a special coupon?,
+  paste and Apply coupon. Save the recovery code and create the share link.
+- No UPI transfer, receipt or admin approval is required for coupon redemption.
+- Each code is consumed by the first successful redemption, and unlocks one
+  publication only. The recovery code lets that customer resume or retrieve it.
+- Admin can revoke unused coupons; the customer can redeem before expiry and
+  publish afterward. Codes are stored hashed in the existing private bucket.
+- No new secrets, database migrations or buckets needed. Do not regenerate
+  the existing notification key on update. The UPI settings must remain valid.

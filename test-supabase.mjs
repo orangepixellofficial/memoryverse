@@ -7,7 +7,7 @@ const mock=async(url,init={})=>{
   const u=new URL(url),method=init.method||'GET',h=new Headers(init.headers);
   assert.equal(u.origin,origin);assert.equal(h.get('apikey'),secret);assert.equal(h.get('Authorization'),null);
   calls.push([method,u.pathname]);let p=u.pathname.replace('/storage/v1/object/','');
-  if(method==='POST'&&p==='list/memoryverse-media'){let q=JSON.parse(init.body);assert.equal(q.prefix,'payment-claims');return Response.json([...objects.keys()].filter(k=>k.startsWith(q.prefix+'/')).map(k=>({name:k.split('/')[1]})).slice(q.offset,q.offset+q.limit))}
+  if(method==='POST'&&p==='list/memoryverse-media'){let q=JSON.parse(init.body);assert.ok(['payment-claims','coupons'].includes(q.prefix));return Response.json([...objects.keys()].filter(k=>k.startsWith(q.prefix+'/')).map(k=>({name:k.split('/')[1]})).slice(q.offset,q.offset+q.limit))}
   if(method==='POST'){const k=p.replace('memoryverse-media/','');if(objects.has(k))return Response.json({error:'Duplicate'},{status:409});objects.set(k,new Uint8Array(await init.body.arrayBuffer()));return Response.json({Key:k})}
   if(method==='DELETE'){assert.equal(p,'memoryverse-media');for(const k of JSON.parse(init.body).prefixes)objects.delete(k);return Response.json([])}
   const k=p.replace('authenticated/memoryverse-media/','');const v=objects.get(k);
@@ -53,3 +53,12 @@ try{
  assert.equal((await(await request('/api/payment/config')).json()).enabled,true);
 }finally{globalThis.fetch=realFetch}
 console.log('PASS: non-enumerable Worker secret and rate-limiter bindings survive Supabase adapter initialization.');
+
+const gift=await fetcher('/api/admin/coupons',{method:'POST',headers:{...auth(testEnv.PAYMENT_ADMIN_TOKEN),'Content-Type':'application/json'},body:JSON.stringify({label:'REST coupon test',days:7})});
+assert.equal(gift.status,201);const coupon=await gift.json();
+const couponList=await fetcher('/api/admin/coupons',{headers:auth(testEnv.PAYMENT_ADMIN_TOKEN)});assert.equal(couponList.status,200);assert.equal((await couponList.json()).coupons[0].id,coupon.id);
+const giftToken='e'.repeat(64);
+const redemption=await fetcher('/api/payment/coupon/redeem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:coupon.code,token:giftToken})});assert.equal(redemption.status,201);
+const couponForm=new FormData();couponForm.append('story',JSON.stringify(story));couponForm.append('paymentId',coupon.id);couponForm.append('paymentToken',giftToken);
+assert.equal((await fetcher('/api/publish',{method:'POST',body:couponForm})).status,201);
+console.log('PASS: coupon storage, listing, redemption and free publication through the Supabase REST adapter.');

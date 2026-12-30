@@ -9,7 +9,7 @@ import worker from './dist/server/index.js';
 const root=resolve(process.env.DATA_DIR || './data');
 await fs.mkdir(root,{recursive:true});
 function pathFor(key){
-  if(!/^(?:surprises\/[a-f0-9]{32}\/(?:story\.json|m[0-9])|(?:payment-(?:claims|decisions|locks)|notification-subscriptions)\/[a-f0-9]{64}\.json|payment-receipts\/[a-f0-9]{64}\.img)$/.test(key)) throw new Error('Invalid object key');
+  if(!/^(?:surprises\/[a-f0-9]{32}\/(?:story\.json|m[0-9])|(?:payment-(?:claims|decisions|locks)|notification-subscriptions|coupons|coupon-uses)\/[a-f0-9]{64}\.json|payment-receipts\/[a-f0-9]{64}\.img)$/.test(key)) throw new Error('Invalid object key');
   const path=resolve(root,key);
   if(!path.startsWith(root+sep)) throw new Error('Invalid object path');
   return path;
@@ -40,7 +40,7 @@ const bucket={
     const result={size:info.size,body,json:async()=>JSON.parse(await new Response(body).text())};
     if(range)result.range={offset,length};return result;
   },
-  async list(prefix,limit=8,offset=0){if(!['payment-claims','notification-subscriptions'].includes(prefix))throw Error('Invalid list prefix');let names;try{names=await fs.readdir(resolve(root,prefix))}catch(e){if(e.code==='ENOENT')return [];throw e}const rows=await Promise.all(names.filter(x=>/^[a-f0-9]{64}\.json$/.test(x)).map(async name=>({name,time:(await fs.stat(pathFor(prefix+'/'+name))).mtimeMs})));return rows.sort((a,b)=>b.time-a.time).slice(offset,offset+limit).map(x=>x.name)},
+  async list(prefix,limit=8,offset=0){if(!['payment-claims','notification-subscriptions','coupons'].includes(prefix))throw Error('Invalid list prefix');let names;try{names=await fs.readdir(resolve(root,prefix))}catch(e){if(e.code==='ENOENT')return [];throw e}const rows=await Promise.all(names.filter(x=>/^[a-f0-9]{64}\.json$/.test(x)).map(async name=>({name,time:(await fs.stat(pathFor(prefix+'/'+name))).mtimeMs})));return rows.sort((a,b)=>b.time-a.time).slice(offset,offset+limit).map(x=>x.name)},
   async delete(keys){for(const key of Array.isArray(keys)?keys:[keys])await fs.rm(pathFor(key),{force:true})}
 };
 const MAX=20*1024*1024+128*1024;
